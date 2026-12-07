@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShrimpCheck — Posture Companion</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #0b0f19;
+      color: #e2e8f0;
+    }
+
+    @keyframes fadeSlideUp {
+      0% { opacity: 0; transform: translateY(8px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-orange-500/30 selection:text-orange-200 flex flex-col">
+
+  <!-- Toast Container (Non-blocking UI notifications) -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 1: MINIMAL SETUP SCREEN                                          -->
+  <!-- ===================================================================== -->
+  <div id="setup-view" class="hidden flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900/80 border border-slate-800 rounded-2xl p-6 sm:p-7 shadow-2xl shadow-black/50 backdrop-blur-sm">
+      <!-- Brand -->
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-xl">
+          🦐
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-100">ShrimpCheck</h1>
+          <p class="text-xs text-slate-400">Minimal one-way posture nudges</p>
+        </div>
+      </div>
+
+      <!-- Room Code Input -->
+      <div class="mb-5">
+        <label for="setup-room-input" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+          Room Code <span class="normal-case font-normal text-slate-500">(blank = auto-generate)</span>
+        </label>
+        <input
+          id="setup-room-input"
+          type="text"
+          maxlength="14"
+          placeholder="e.g. DESK-42"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-800 bg-slate-950/70 text-slate-100 text-sm font-mono uppercase tracking-wider placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500/60 transition"
+        />
+      </div>
+
+      <!-- Role Selection Buttons -->
+      <div class="space-y-2.5">
+        <button
+          id="open-controller-btn"
+          class="w-full py-3 px-4 rounded-xl bg-orange-500 hover:bg-orange-400 active:scale-[0.99] text-slate-950 font-semibold text-sm transition flex items-center justify-between"
+        >
+          <span>Open as Controller (Send Roasts)</span>
+          <span class="text-slate-900/70">→</span>
+        </button>
+
+        <button
+          id="open-receiver-btn"
+          class="w-full py-3 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 active:scale-[0.99] border border-slate-700/70 text-slate-200 font-semibold text-sm transition flex items-center justify-between"
+        >
+          <span>Open as Receiver (Pin This Tab)</span>
+          <span class="text-slate-400">📌</span>
+        </button>
+      </div>
+
+      <!-- Auth / Sync Status -->
+      <div class="mt-6 pt-4 border-t border-slate-800/80 flex items-center justify-center gap-2 text-xs text-slate-500">
+        <span id="setup-auth-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="setup-auth-text">Connecting to live sync...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 2: RECEIVER VIEW (COLLEAGUE'S PINNED MAC TAB)                    -->
+  <!-- ===================================================================== -->
+  <div id="receiver-view" class="hidden flex-1 flex flex-col">
+    <!-- Top Minimal Bar -->
+    <header class="border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md">
+      <div class="max-w-xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="text-lg">🦐</span>
+          <span class="font-bold text-sm text-slate-100 tracking-tight">ShrimpCheck</span>
+          <span id="rx-room-badge" class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-400">
+            DESK-42
+          </span>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <!-- Live Listening Indicator -->
+          <div id="rx-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span>Listening</span>
+          </div>
+
+          <button
+            id="rx-switch-role-btn"
+            title="Back to Setup"
+            class="text-xs text-slate-500 hover:text-slate-300 transition"
+          >
+            Exit
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-xl w-full mx-auto px-4 py-6 space-y-4">
+
+      <!-- Notification Permission Banner (Shown when not granted) -->
+      <div id="rx-notif-banner" class="hidden rounded-2xl border border-orange-500/30 bg-orange-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-0.5">
+          <p class="text-xs font-semibold text-orange-300">Desktop notifications are off</p>
+          <p class="text-xs text-slate-400">Enable notifications so nudges appear even when you're in VS Code or Blender.</p>
+        </div>
+        <button
+          id="rx-enable-notif-btn"
+          class="shrink-0 px-3.5 py-2 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 text-xs font-semibold transition"
+        >
+          Enable Notifications
+        </button>
+      </div>
+
+      <!-- Screen-Share Kill Switch Card -->
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-slate-100">Screen-Share Kill Switch</h2>
+            <kbd class="px-1.5 py-0.5 text-[10px] font-mono rounded bg-slate-800 border border-slate-700 text-slate-400">Shift+M</kbd>
+          </div>
+          <p id="rx-kill-desc" class="text-xs text-slate-400 mt-0.5">
+            Mutes notifications &amp; chimes and disguises this tab as <em>"Workspace Notes"</em>.
+          </p>
+        </div>
+        <button
+          id="rx-kill-switch-btn"
+          class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-semibold text-xs transition active:scale-[0.98] bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700"
+        >
+          <span id="rx-kill-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="rx-kill-label">Kill Switch: OFF</span>
+        </button>
+      </div>
+
+      <!-- Latest Incoming Roast Card -->
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 min-h-[160px] flex flex-col justify-center">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Latest Posture Nudge</span>
+          <span id="rx-latest-time" class="text-[11px] font-mono text-slate-500">—</span>
+        </div>
+        <p id="rx-latest-message" class="text-lg sm:text-xl font-semibold text-slate-200 leading-snug">
+          Waiting for a posture check... sit tall.
+        </p>
+      </div>
+
+      <!-- Minimal Controls Row: Chime Toggle + Test Notification -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <button
+          id="rx-sound-btn"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-xs font-medium text-slate-300 transition"
+        >
+          <span id="rx-sound-icon">🔊</span>
+          <span id="rx-sound-label">Chime: ON</span>
+        </button>
+
+        <button
+          id="rx-test-notif-btn"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-xs font-medium text-slate-300 transition active:scale-[0.98]"
+        >
+          <span>🧪</span>
+          <span>Test Notification</span>
+        </button>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 3: CONTROLLER VIEW (SENDER'S WINDOWS PC)                         -->
+  <!-- ===================================================================== -->
+  <div id="controller-view" class="hidden flex-1 flex flex-col">
+    <!-- Top Minimal Bar -->
+    <header class="border-b border-slate-800/80 bg-slate-950/60 backdrop-blur-md sticky top-0 z-20">
+      <div class="max-w-3xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="text-lg">🦐</span>
+          <span class="font-bold text-sm text-slate-100 tracking-tight">ShrimpCheck</span>
+          <span id="tx-room-badge" class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-800 font-mono text-[11px] text-slate-400">
+            DESK-42
+          </span>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <!-- Live Receiver Status Badge -->
+          <div id="tx-receiver-status" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium">
+            <span id="tx-receiver-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="tx-receiver-text">Receiver Ready</span>
+          </div>
+
+          <!-- Copy Receiver Link Button -->
+          <button
+            id="copy-rx-link-btn"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-200 text-xs font-medium transition active:scale-[0.98]"
+          >
+            <span>Copy Receiver Link</span>
+          </button>
+
+          <button
+            id="tx-switch-role-btn"
+            title="Back to Setup"
+            class="text-xs text-slate-500 hover:text-slate-300 transition pl-1"
+          >
+            Exit
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-6">
+
+      <!-- Custom Message Bar -->
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+        <form id="custom-msg-form" class="flex gap-2">
+          <input
+            id="custom-msg-input"
+            type="text"
+            maxlength="160"
+            placeholder="Type a custom posture roast and press Enter..."
+            class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-800 bg-slate-950/80 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-orange-500/40 focus:border-orange-500/60 transition"
+          />
+          <button
+            type="submit"
+            class="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 active:scale-[0.98] text-slate-950 font-semibold text-sm transition shrink-0"
+          >
+            Send
+          </button>
+        </form>
+      </section>
+
+      <!-- Pre-existing Roasts Section -->
+      <section class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Quick Roasts</h2>
+          <button
+            id="send-random-btn"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/30 text-orange-300 text-xs font-semibold transition active:scale-[0.98]"
+          >
+            <span>🎲</span>
+            <span>Send Random Roast</span>
+          </button>
+        </div>
+
+        <div id="presets-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </section>
+
+      <!-- Recently Sent List (Last 5) -->
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/50 p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Recently Sent</h2>
+          <span class="text-[11px] text-slate-500">Last 5</span>
+        </div>
+        <div id="recent-sent-list" class="space-y-2">
+          <p class="text-xs text-slate-500 py-2">No roasts sent yet.</p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- APPLICATION LOGIC + FIREBASE FIRESTORE                                -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, addDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. PRE-EXISTING ROASTS & CONSTANTS
+    // =========================================================================
+    const PRESET_ROASTS = [
+      "Unfold yourself, shrimp.",
+      "Your spine is currently a question mark.",
+      "Sit up before you become a croissant.",
+      "Neck check — your chin shouldn't touch the monitor.",
+      "Friendly reminder that you are not a gargoyle.",
+      "Shoulders back. Gravity is winning.",
+      "HR called. Your posture is a workplace hazard.",
+      "Straighten up. Your future chiropractor is watching.",
+      "Leaning closer won't make the bug disappear.",
+      "Decompress your lumbar before you fuse to the chair."
+    ];
+
+    const NORMAL_TITLE = "ShrimpCheck — Posture Companion";
+    const SAFE_TITLE = "Workspace Notes";
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'shrimpcheck-default';
+
+    // =========================================================================
+    // 2. STATE
+    // =========================================================================
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+
+    const state = {
+      roomCode: null,
+      role: null, // 'controller' | 'receiver'
+      meetingMode: false,
+      soundEnabled: true,
+      initialRoastsLoaded: false,
+      seenRoastIds: new Set(),
+      unsubRoomStatus: null,
+      unsubRoasts: null
+    };
+
+    // =========================================================================
+    // 3. DOM ELEMENTS
+    // =========================================================================
+    const els = {
+      toastContainer: document.getElementById('toast-container'),
+
+      // Setup View
+      setupView: document.getElementById('setup-view'),
+      setupRoomInput: document.getElementById('setup-room-input'),
+      openControllerBtn: document.getElementById('open-controller-btn'),
+      openReceiverBtn: document.getElementById('open-receiver-btn'),
+      setupAuthDot: document.getElementById('setup-auth-dot'),
+      setupAuthText: document.getElementById('setup-auth-text'),
+
+      // Receiver View
+      receiverView: document.getElementById('receiver-view'),
+      rxRoomBadge: document.getElementById('rx-room-badge'),
+      rxStatusPill: document.getElementById('rx-status-pill'),
+      rxSwitchRoleBtn: document.getElementById('rx-switch-role-btn'),
+      rxNotifBanner: document.getElementById('rx-notif-banner'),
+      rxEnableNotifBtn: document.getElementById('rx-enable-notif-btn'),
+      rxKillSwitchBtn: document.getElementById('rx-kill-switch-btn'),
+      rxKillDot: document.getElementById('rx-kill-dot'),
+      rxKillLabel: document.getElementById('rx-kill-label'),
+      rxLatestTime: document.getElementById('rx-latest-time'),
+      rxLatestMessage: document.getElementById('rx-latest-message'),
+      rxSoundBtn: document.getElementById('rx-sound-btn'),
+      rxSoundIcon: document.getElementById('rx-sound-icon'),
+      rxSoundLabel: document.getElementById('rx-sound-label'),
+      rxTestNotifBtn: document.getElementById('rx-test-notif-btn'),
+
+      // Controller View
+      controllerView: document.getElementById('controller-view'),
+      txRoomBadge: document.getElementById('tx-room-badge'),
+      txReceiverStatus: document.getElementById('tx-receiver-status'),
+      txReceiverDot: document.getElementById('tx-receiver-dot'),
+      txReceiverText: document.getElementById('tx-receiver-text'),
+      copyRxLinkBtn: document.getElementById('copy-rx-link-btn'),
+      txSwitchRoleBtn: document.getElementById('tx-switch-role-btn'),
+      customMsgForm: document.getElementById('custom-msg-form'),
+      customMsgInput: document.getElementById('custom-msg-input'),
+      sendRandomBtn: document.getElementById('send-random-btn'),
+      presetsGrid: document.getElementById('presets-grid'),
+      recentSentList: document.getElementById('recent-sent-list')
+    };
+
+    // =========================================================================
+    // 4. WEB AUDIO SUBTLE CHIME
+    // =========================================================================
+    let audioCtx = null;
+    function playSubtleChime() {
+      if (!state.soundEnabled || state.meetingMode) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const notes = [587.33, 880.0]; // Soft D5 -> A5 chime
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+
+          gain.gain.setValueAtTime(0.001, now + idx * 0.1);
+          gain.gain.exponentialRampToValueAtTime(0.12, now + idx * 0.1 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.1 + 0.32);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.1);
+          osc.stop(now + idx * 0.1 + 0.35);
+        });
+      } catch (err) {
+        console.warn("Audio chime skipped:", err);
+      }
+    }
+
+    // =========================================================================
+    // 5. TOAST HELPER
+    // =========================================================================
+    function showToast(message, type = 'info') {
+      if (state.role === 'receiver' && state.meetingMode && type !== 'system') return;
+      const toast = document.createElement('div');
+      const styles = {
+        info: 'bg-slate-800 border-slate-700 text-slate-100',
+        success: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200',
+        error: 'bg-rose-950/90 border-rose-500/40 text-rose-200',
+        system: 'bg-slate-900 border-slate-700 text-slate-200'
+      };
+      toast.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border text-xs font-medium shadow-xl animate-fade-up ${styles[type] || styles.info}`;
+      toast.textContent = message;
+      els.toastContainer.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => toast.remove(), 250);
+      }, 2600);
+    }
+
+    // =========================================================================
+    // 6. BROWSER NOTIFICATIONS (RECEIVER)
+    // =========================================================================
+    function updateReceiverNotifBanner() {
+      if (!('Notification' in window)) {
+        els.rxNotifBanner.classList.add('hidden');
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        els.rxNotifBanner.classList.add('hidden');
+      } else {
+        els.rxNotifBanner.classList.remove('hidden');
+        if (Notification.permission === 'denied') {
+          els.rxEnableNotifBtn.textContent = 'Blocked in Browser Settings';
+        } else {
+          els.rxEnableNotifBtn.textContent = 'Enable Notifications';
+        }
+      }
+    }
+
+    async function requestNotifications() {
+      if (!('Notification' in window)) {
+        showToast('Desktop notifications are not supported in this browser.', 'error');
+        return;
+      }
+      try {
+        const res = await Notification.requestPermission();
+        updateReceiverNotifBanner();
+        if (res === 'granted') {
+          showToast('Desktop notifications enabled!', 'success');
+        } else {
+          showToast('Notifications not granted. Check browser settings.', 'info');
+        }
+      } catch (err) {
+        console.error('Notification permission error:', err);
+      }
+    }
+
+    function fireBrowserNotification(message) {
+      if (state.meetingMode) return;
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      try {
+        const n = new Notification('🦐 Posture Check', {
+          body: message,
+          silent: true
+        });
+        n.onclick = () => {
+          window.focus();
+          n.close();
+        };
+      } catch (err) {
+        console.warn('Notification failed:', err);
+      }
+    }
+
+    // =========================================================================
+    // 7. KILL SWITCH (RECEIVER)
+    // =========================================================================
+    async function toggleKillSwitch() {
+      if (state.role !== 'receiver') return;
+      state.meetingMode = !state.meetingMode;
+
+      // Disguise or restore tab title
+      document.title = state.meetingMode ? SAFE_TITLE : NORMAL_TITLE;
+
+      if (state.meetingMode) {
+        els.rxKillSwitchBtn.className = 'shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-semibold text-xs transition active:scale-[0.98] bg-rose-600 border-rose-500 text-white hover:bg-rose-500';
+        els.rxKillDot.className = 'w-2 h-2 rounded-full bg-white animate-pulse';
+        els.rxKillLabel.textContent = 'Kill Switch: ON (Muted)';
+        els.rxStatusPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400 text-[11px] font-medium';
+        els.rxStatusPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>In a Meeting</span>`;
+        showToast('Kill Switch ON — Alerts muted & tab disguised.', 'system');
+      } else {
+        els.rxKillSwitchBtn.className = 'shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border font-semibold text-xs transition active:scale-[0.98] bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700';
+        els.rxKillDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        els.rxKillLabel.textContent = 'Kill Switch: OFF';
+        els.rxStatusPill.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium';
+        els.rxStatusPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Listening</span>`;
+        showToast('Kill Switch OFF — Listening for nudges.', 'system');
+      }
+
+      // Sync status to Firestore (RULE 1 & RULE 3)
+      if (currentUser && state.roomCode) {
+        try {
+          const statusRef = doc(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_rooms', state.roomCode);
+          await setDoc(statusRef, {
+            roomCode: state.roomCode,
+            meetingMode: state.meetingMode,
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (err) {
+          console.error('Error syncing Kill Switch status:', err);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. URL PARAMS & NAVIGATION
+    // =========================================================================
+    function generateRoomCode() {
+      const prefixes = ['DESK', 'SPINE', 'CHAIR', 'POST'];
+      const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+      const num = Math.floor(10 + Math.random() * 89);
+      return `${p}-${num}`;
+    }
+
+    function updateUrlParams(room, role) {
+      try {
+        const url = new URL(window.location.href);
+        if (room && role) {
+          url.searchParams.set('room', room);
+          url.searchParams.set('role', role);
+        } else {
+          url.searchParams.delete('room');
+          url.searchParams.delete('role');
+        }
+        window.history.replaceState({}, '', url.toString());
+      } catch (err) {
+        // Safe fallback if running in restricted iframe URL
+      }
+    }
+
+    function cleanupListeners() {
+      if (state.unsubRoomStatus) {
+        state.unsubRoomStatus();
+        state.unsubRoomStatus = null;
+      }
+      if (state.unsubRoasts) {
+        state.unsubRoasts();
+        state.unsubRoasts = null;
+      }
+    }
+
+    function showSetupView() {
+      cleanupListeners();
+      if (state.meetingMode) {
+        state.meetingMode = false;
+        document.title = NORMAL_TITLE;
+      }
+      state.roomCode = null;
+      state.role = null;
+      updateUrlParams(null, null);
+
+      els.receiverView.classList.add('hidden');
+      els.controllerView.classList.add('hidden');
+      els.setupView.classList.remove('hidden');
+    }
+
+    async function enterRole(role, rawRoomCode) {
+      if (!currentUser) {
+        showToast('Still connecting... please wait a moment.', 'info');
+        return;
+      }
+
+      const cleaned = (rawRoomCode || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      const roomCode = cleaned || generateRoomCode();
+
+      cleanupListeners();
+      state.roomCode = roomCode;
+      state.role = role;
+      state.initialRoastsLoaded = false;
+      state.seenRoastIds.clear();
+
+      updateUrlParams(roomCode, role);
+      els.setupView.classList.add('hidden');
+
+      if (role === 'receiver') {
+        els.controllerView.classList.add('hidden');
+        els.receiverView.classList.remove('hidden');
+        els.rxRoomBadge.textContent = roomCode;
+        updateReceiverNotifBanner();
+
+        // Register initial receiver status in Firestore
+        try {
+          const statusRef = doc(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_rooms', roomCode);
+          await setDoc(statusRef, {
+            roomCode: roomCode,
+            meetingMode: state.meetingMode,
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (err) {
+          console.error('Failed to init room status:', err);
+        }
+
+        subscribeAsReceiver();
+      } else {
+        els.receiverView.classList.add('hidden');
+        els.controllerView.classList.remove('hidden');
+        els.txRoomBadge.textContent = roomCode;
+        renderPresetButtons();
+        subscribeAsController();
+      }
+    }
+
+    // =========================================================================
+    // 9. FIRESTORE REAL-TIME SUBSCRIPTIONS (RULE 1, 2, 3)
+    // =========================================================================
+    function subscribeAsReceiver() {
+      if (!currentUser || !state.roomCode) return;
+
+      const roastsCol = collection(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_roasts');
+      state.unsubRoasts = onSnapshot(
+        roastsCol,
+        (snapshot) => {
+          const roomRoasts = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data();
+            if (data.roomCode === state.roomCode) {
+              roomRoasts.push({ id: docSnap.id, ...data });
+            }
+          });
+
+          // Sort newest first in JS memory (RULE 2: no Firestore orderBy)
+          roomRoasts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+          if (!state.initialRoastsLoaded) {
+            // Mark all historical messages as seen so we don't spam on page load
+            roomRoasts.forEach(r => state.seenRoastIds.add(r.id));
+            state.initialRoastsLoaded = true;
+
+            if (roomRoasts.length > 0) {
+              updateReceiverLatestCard(roomRoasts[0]);
+            }
+            return;
+          }
+
+          // Check for brand new roasts
+          const newRoasts = roomRoasts.filter(r => !state.seenRoastIds.has(r.id));
+          if (newRoasts.length > 0) {
+            newRoasts.forEach(r => state.seenRoastIds.add(r.id));
+            const newest = newRoasts[0];
+            updateReceiverLatestCard(newest);
+
+            if (!state.meetingMode) {
+              playSubtleChime();
+              fireBrowserNotification(newest.message);
+            }
+          }
+        },
+        (error) => {
+          console.error('Receiver roasts listener error:', error);
+        }
+      );
+    }
+
+    function updateReceiverLatestCard(roast) {
+      els.rxLatestMessage.textContent = roast.message;
+      els.rxLatestTime.textContent = formatTime(roast.createdAt);
+    }
+
+    function subscribeAsController() {
+      if (!currentUser || !state.roomCode) return;
+
+      // 1) Listen to Receiver's Kill Switch status
+      const statusRef = doc(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_rooms', state.roomCode);
+      state.unsubRoomStatus = onSnapshot(
+        statusRef,
+        (docSnap) => {
+          const data = docSnap.exists() ? docSnap.data() : null;
+          const isMuted = Boolean(data && data.meetingMode);
+
+          if (isMuted) {
+            els.txReceiverStatus.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px] font-medium';
+            els.txReceiverDot.className = 'w-2 h-2 rounded-full bg-rose-400';
+            els.txReceiverText.textContent = 'Kill Switch Active — In a Meeting';
+          } else {
+            els.txReceiverStatus.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-medium';
+            els.txReceiverDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+            els.txReceiverText.textContent = 'Receiver Ready';
+          }
+        },
+        (error) => {
+          console.error('Room status listener error:', error);
+        }
+      );
+
+      // 2) Listen to Recently Sent roasts (last 5)
+      const roastsCol = collection(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_roasts');
+      state.unsubRoasts = onSnapshot(
+        roastsCol,
+        (snapshot) => {
+          const roomRoasts = [];
+          snapshot.forEach((docSnap) => {
+            const data = docSnap.data();
+            if (data.roomCode === state.roomCode) {
+              roomRoasts.push({ id: docSnap.id, ...data });
+            }
+          });
+          roomRoasts.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          renderRecentlySent(roomRoasts.slice(0, 5));
+        },
+        (error) => {
+          console.error('Controller roasts listener error:', error);
+        }
+      );
+    }
+
+    // =========================================================================
+    // 10. SENDING ROASTS (CONTROLLER)
+    // =========================================================================
+    async function sendRoast(message) {
+      if (!currentUser || !state.roomCode) return;
+      const cleanMsg = message.trim();
+      if (!cleanMsg) return;
+
+      try {
+        const roastsCol = collection(db, 'artifacts', appId, 'public', 'data', 'shrimpcheck_roasts');
+        await addDoc(roastsCol, {
+          roomCode: state.roomCode,
+          message: cleanMsg,
+          senderUid: currentUser.uid,
+          createdAt: Date.now()
+        });
+        showToast('Roast sent 🦐', 'success');
+      } catch (err) {
+        console.error('Error sending roast:', err);
+        showToast('Failed to send roast.', 'error');
+      }
+    }
+
+    function renderPresetButtons() {
+      els.presetsGrid.innerHTML = '';
+      PRESET_ROASTS.forEach((msg) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'text-left p-3.5 rounded-xl border border-slate-800 bg-slate-900/60 hover:bg-slate-800/80 hover:border-orange-500/40 active:scale-[0.99] transition group flex items-center justify-between gap-3';
+        btn.innerHTML = `
+          <span class="text-xs font-medium text-slate-200 leading-relaxed group-hover:text-white">${escapeHtml(msg)}</span>
+          <span class="shrink-0 text-[11px] font-semibold text-orange-400 opacity-0 group-hover:opacity-100 transition">Send</span>
+        `;
+        btn.addEventListener('click', () => sendRoast(msg));
+        els.presetsGrid.appendChild(btn);
+      });
+    }
+
+    function renderRecentlySent(roasts) {
+      els.recentSentList.innerHTML = '';
+      if (roasts.length === 0) {
+        els.recentSentList.innerHTML = '<p class="text-xs text-slate-500 py-2">No roasts sent yet.</p>';
+        return;
+      }
+      roasts.forEach((r) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-baseline justify-between gap-3 py-2 border-b border-slate-800/60 last:border-0 text-xs';
+        row.innerHTML = `
+          <span class="text-slate-300 leading-snug">${escapeHtml(r.message)}</span>
+          <span class="shrink-0 font-mono text-[11px] text-slate-500">${formatTime(r.createdAt)}</span>
+        `;
+        els.recentSentList.appendChild(row);
+      });
+    }
+
+    // =========================================================================
+    // 11. UTILITIES
+    // =========================================================================
+    function formatTime(ts) {
+      if (!ts) return '—';
+      return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function copyReceiverLink() {
+      if (!state.roomCode) return;
+      let link = '';
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', state.roomCode);
+        url.searchParams.set('role', 'receiver');
+        link = url.toString();
+      } catch (err) {
+        link = `?room=${state.roomCode}&role=receiver`;
+      }
+
+      const temp = document.createElement('textarea');
+      temp.value = link;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+        showToast('Receiver link copied! Send it to your colleague.', 'success');
+      } catch (err) {
+        showToast(`Share room code: ${state.roomCode}`, 'info');
+      }
+      document.body.removeChild(temp);
+    }
+
+    // =========================================================================
+    // 12. FIREBASE INIT & BOOTSTRAP (RULE 3: Auth Before Queries)
+    // =========================================================================
+    async function initApp() {
+      try {
+        const firebaseConfig = {
+          apiKey: "AIzaSyBkEqp-Jo0r9Zdg3ByR3e3jnjuPUFzLTiI",
+          authDomain: "de-veiner.firebaseapp.com",
+          projectId: "de-veiner",
+          storageBucket: "de-veiner.firebasestorage.app",
+          messagingSenderId: "507336715988",
+          appId: "1:507336715988:web:ae111d51fffd41a6fdd541"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // Wait for auth before reading URL params or querying Firestore
+        onAuthStateChanged(auth, (user) => {
+          if (!user) return;
+          currentUser = user;
+          els.setupAuthDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+          els.setupAuthText.textContent = 'Connected & ready';
+
+          // Check URL params for direct role entry
+          const params = new URLSearchParams(window.location.search);
+          const urlRoom = params.get('room');
+          const urlRole = params.get('role');
+
+          if (urlRoom && (urlRole === 'receiver' || urlRole === 'controller')) {
+            enterRole(urlRole, urlRoom);
+          } else {
+            els.setupView.classList.remove('hidden');
+          }
+        });
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Firebase init error:', err);
+        els.setupAuthDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        els.setupAuthText.textContent = 'Connection failed. Refresh to retry.';
+        els.setupView.classList.remove('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 13. EVENT LISTENERS
+    // =========================================================================
+    els.openControllerBtn.addEventListener('click', () => {
+      enterRole('controller', els.setupRoomInput.value);
+    });
+
+    els.openReceiverBtn.addEventListener('click', () => {
+      enterRole('receiver', els.setupRoomInput.value);
+    });
+
+    els.rxSwitchRoleBtn.addEventListener('click', showSetupView);
+    els.txSwitchRoleBtn.addEventListener('click', showSetupView);
+
+    // Receiver events
+    els.rxEnableNotifBtn.addEventListener('click', requestNotifications);
+    els.rxKillSwitchBtn.addEventListener('click', toggleKillSwitch);
+
+    els.rxSoundBtn.addEventListener('click', () => {
+      state.soundEnabled = !state.soundEnabled;
+      els.rxSoundIcon.textContent = state.soundEnabled ? '🔊' : '🔇';
+      els.rxSoundLabel.textContent = state.soundEnabled ? 'Chime: ON' : 'Chime: OFF';
+      if (state.soundEnabled) playSubtleChime();
+    });
+
+    els.rxTestNotifBtn.addEventListener('click', () => {
+      if (state.meetingMode) {
+        showToast('Kill Switch is ON — turn it OFF to test alerts.', 'system');
+        return;
+      }
+      const sample = PRESET_ROASTS[Math.floor(Math.random() * PRESET_ROASTS.length)];
+      els.rxLatestMessage.textContent = sample;
+      els.rxLatestTime.textContent = formatTime(Date.now());
+      playSubtleChime();
+      fireBrowserNotification(sample);
+      showToast('Test alert fired!', 'info');
+    });
+
+    // Controller events
+    els.copyRxLinkBtn.addEventListener('click', copyReceiverLink);
+
+    els.customMsgForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = els.customMsgInput.value.trim();
+      if (!val) return;
+      sendRoast(val);
+      els.customMsgInput.value = '';
+    });
+
+    els.sendRandomBtn.addEventListener('click', () => {
+      const randomMsg = PRESET_ROASTS[Math.floor(Math.random() * PRESET_ROASTS.length)];
+      sendRoast(randomMsg);
+    });
+
+    // Shift + M keyboard shortcut for Receiver Kill Switch
+    window.addEventListener('keydown', (e) => {
+      if (state.role !== 'receiver') return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.shiftKey && (e.key === 'M' || e.key === 'm')) {
+        e.preventDefault();
+        toggleKillSwitch();
+      }
+    });
+
+    // Boot
+    window.addEventListener('load', initApp);
+  </script>
+</body>
+</html>
